@@ -1,4 +1,7 @@
 ---
+# OS on hazirliklari (hepapi eklentisi). Sadece ansible.builtin modulleri kullanilir,
+# ek collection (community.general / ansible.posix) gerekmez.
+
 # Registry DNS'te cozulmuyorsa inventory'de registry_hosts_entry tanimlanir
 # (ornek: "10.0.0.10 harbor.example.com"). Bos ise /etc/hosts'a dokunulmaz.
 - name: Ensure registry is mapped in /etc/hosts
@@ -10,161 +13,76 @@
     mode: "0644"
   when: registry_hosts_entry | length > 0
 
-- name: Add or modify hard nofile limits for root
-  community.general.pam_limits:
-    domain: root
-    limit_type: hard
-    limit_item: nofile
-    value: 1024000
+- name: Set nofile/nproc limits (root and all users)
+  ansible.builtin.copy:
+    dest: /etc/security/limits.d/90-rke2.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Ansible managed (rke2 pre_customer)
+      root  soft  nofile  1024000
+      root  hard  nofile  1024000
+      root  soft  nproc   1024000
+      root  hard  nproc   1024000
+      *     soft  nofile  1024000
+      *     hard  nofile  1024000
+      *     soft  nproc   1024000
+      *     hard  nproc   1024000
 
-- name: Add or modify hard nofile limits for root
-  community.general.pam_limits:
-    domain: root
-    limit_type: hard
-    limit_item: nproc
-    value: 1024000
+- name: Persist br_netfilter kernel module
+  ansible.builtin.copy:
+    dest: /etc/modules-load.d/90-rke2.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      br_netfilter
 
-- name: Add or modify soft nofile limits for root
-  community.general.pam_limits:
-    domain: root
-    limit_type: soft
-    limit_item: nofile
-    value: 1024000
+- name: Check if br_netfilter is loaded
+  ansible.builtin.command: lsmod
+  register: pre_customer_lsmod
+  changed_when: false
 
-- name: Add or modify soft nofile limits for root
-  community.general.pam_limits:
-    domain: root
-    limit_type: soft
-    limit_item: nproc
-    value: 1024000
+- name: Load br_netfilter kernel module
+  ansible.builtin.command: modprobe br_netfilter
+  when: "'br_netfilter' not in pre_customer_lsmod.stdout"
+  changed_when: true
 
-- name: Add or modify hard nofile limits for wildcard domain
-  community.general.pam_limits:
-    domain: '*'
-    limit_type: hard
-    limit_item: nofile
-    value: 1024000
+- name: Set kernel parameters
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/90-rke2.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Ansible managed (rke2 pre_customer)
+      net.ipv4.ip_forward = 1
+      net.bridge.bridge-nf-call-iptables = 1
+      net.bridge.bridge-nf-call-ip6tables = 1
+      vm.panic_on_oom = 0
+      vm.overcommit_memory = 1
+      kernel.panic = 10
+      kernel.panic_on_oops = 1
+  register: pre_customer_sysctl
 
-- name: Add or modify hard nofile limits for wildcard domain
-  community.general.pam_limits:
-    domain: '*'
-    limit_type: hard
-    limit_item: nproc
-    value: 1024000
+- name: Apply kernel parameters
+  ansible.builtin.command: sysctl --system
+  when: pre_customer_sysctl.changed  # noqa no-handler
+  changed_when: true
 
-- name: Add or modify soft nofile limits for wildcard domain
-  community.general.pam_limits:
-    domain: '*'
-    limit_type: soft
-    limit_item: nofile
-    value: 1024000
+- name: Check active swap
+  ansible.builtin.command: swapon --show --noheadings
+  register: pre_customer_swap
+  changed_when: false
 
-- name: Add or modify soft nofile limits for wildcard domain
-  community.general.pam_limits:
-    domain: '*'
-    limit_type: soft
-    limit_item: nproc
-    value: 1024000
-- name: Add the br_netfilter module
-  ansible.builtin.modprobe:
-    name: br_netfilter
-    state: present
+- name: Disable swap (swapoff)
+  ansible.builtin.command: swapoff -a
+  when: pre_customer_swap.stdout | length > 0
+  changed_when: true
 
-- name: Ensure br_netfilter is enabled.
-  modprobe:
-    name: br_netfilter
-    state: present
-
-- name: Enable ip_forward
-  ansible.posix.sysctl:
-    name: net.ipv4.ip_forward
-    value: '1'
-    sysctl_set: true
-
-
-- name: Enable bridge ipv4
-  ansible.posix.sysctl:
-    name: net.bridge.bridge-nf-call-iptables
-    value: '1'
-    sysctl_set: yes
-    state: present
-    reload: yes
-
-- name: Enable bridge ipv6
-  ansible.posix.sysctl:
-    name: net.bridge.bridge-nf-call-ip6tables
-    value: '1'
-    sysctl_set: yes
-    state: present
-    reload: yes
-
-# - name: Enable ip_forward
-#   sysctl:
-#     name: net.ipv4.ip_forward
-#     value: '1'
-#     sysctl_set: yes
-#     state: present
-#     reload: yes
-
-# - name: Enable ip_forward
-#   sysctl:
-#     name: net.ipv4.ip_forward
-#     value: '1'
-#     sysctl_set: yes
-#     state: present
-#     reload: yes
-
-# - name: Enable bridge ipv4
-#   sysctl:
-#     name: net.bridge.bridge-nf-call-iptables
-#     value: '1'
-#     sysctl_set: yes
-#     state: present
-#     reload: yes
-
- 
-# - name:  Enable bridge ipv6
-#   sysctl:
-#     name: net.bridge.bridge-nf-call-ip6tables
-#     value: '1'
-#     sysctl_set: yes
-#     state: present
-#     reload: yes
-
-- name: Disable SWAP (swapoff)(1/2)
-  shell: |
-    swapoff -a
-
-- name: Disable SWAP (Remove fstab  entry)(1/2)
-  lineinfile:
-    path: '/etc/fstab'
+- name: Disable swap (remove fstab entry)
+  ansible.builtin.lineinfile:
+    path: /etc/fstab
     regexp: '\sswap\s'
-    state: 'absent'
-
-- name: Set vm.panic_on_oom to 0
-  sysctl:
-    name: vm.panic_on_oom
-    value: '0'
-    state: present
-    reload: yes
-
-- name: Set vm.overcommit_memory to 1
-  sysctl:
-    name: vm.overcommit_memory
-    value: '1'
-    state: present
-    reload: yes
-
-- name: Set kernel.panic to 10
-  sysctl:
-    name: kernel.panic
-    value: '10'
-    state: present
-    reload: yes
-
-- name: Set kernel.panic_on_oops to 1
-  sysctl:
-    name: kernel.panic_on_oops
-    value: '1'
-    state: present
-    reload: yes
+    state: absent
