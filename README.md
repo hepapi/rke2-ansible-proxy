@@ -16,5 +16,5 @@ Sunucularin internete proxy uzerinden ciktigi, imajlarin Harbor (Docker Hub prox
 Ayrintili adimlar: [client-readme/client-readme.md](client-readme/client-readme.md)
 
 ```
-cd rke2-ansible && ansible-playbook site.yml -i inventory/client_tarball/hosts.yml -b
+cd rke2-ansible && ansible-playbook site.yml -i inventory/client_tarball/hosts.yml -b -K
 ```
