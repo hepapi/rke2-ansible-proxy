@@ -1,223 +1,4 @@
-## 1. Nexus Installation (Traefik + HTTPS Enabled)
-
-### 1. Clone the Repository
-
-```bash
-git clone https://github.com/example-org/registry.git
-
-cd nexus
-```
-
-### 2. Add and Configure Certificate Files
-
-- Create a directory named certs and place the following files into it:
-
-  - `fullchain.pem`, `privkey.pem`, and `certificates.yaml` (this file is included in the repository)
-
-
-```bash
-mkdir certs
-
-ls
-certificates.yaml   fullchain.pem   privkey.pem
-
-cp fullchain.pem privkey.pem certificates.yaml certs/
-```
-
-- Edit the `certificates.yaml` file as shown below:
-
-```yaml
-tls:
-  certificates:
-    - certFile: /certs/fullchain.pem
-      keyFile: /certs/privkey.pem
-      stores:
-        - default
-  stores:
-    default:
-      defaultCertificate:
-        certFile: /certs/fullchain.pem
-        keyFile: /certs/privkey.pem
-```
-
-### 3. Verify the Certificate
-
-- Run the following commands to verify that the certificate and private key match:
-
-```bash
-openssl rsa -in privkey.pem -check
-
-openssl rsa -in privkey.pem -out rsa_private_key.pem
-
-diff privkey.pem rsa_private_key.pem
-
-openssl x509 -noout -modulus -in fullchain.pem | openssl md5
-
-openssl rsa -noout -modulus -in privkey.pem | openssl md5
-
-openssl x509 -in fullchain.pem -noout -pubkey
-
-openssl rsa -in privkey.pem -pubout
-
-mv privkey.pem privkey.pem.old
-
-mv rsa_private_key.pem rsa_private_key.pem.old
-
-ls
-certificates.yaml fullchain.pem   privkey.pem   privkey.pem.old
-```
-
-### 4. (Optional) Disable Unnecessary Features
-
-- This step is optional and intended for Nexus instances running without internet access or behind a restricted proxy.
-
-- By default, Nexus enables several background tasks (such as automatic risk scanning and health checks) that attempt to contact external Sonatype services. In isolated environments, these can cause unnecessary errors or log noise
-
-- Open the Nexus Configuration File
-
-```bash
-vi nexus-data/etc/registry.properties
-```
-
-- Add the Following Lines
-
-```yaml
-registry.risk.autoEnabled=false
-registry.healthCheck.autoEnabled=false
-registry.outreach.enabled=false
-```
-
-**Not**: This is not mandatory, but it significantly reduces connection errors like:
-
-```bash
-Connect to rhc.sonatype.com:443 failed: Connect timed out
-```
-
-### 5. Configure docker-compose.yml
-
-- Update the `docker-compose.yml` file with your certificate paths and domain name:
-
-```bash
-vi docker-compose.yml
-```
-
-```yaml
-version: "3.3"
-services:
-  traefik:
-    image: "traefik:v3.3.5"
-    restart: unless-stopped
-    command:
-      - "--log.level=DEBUG"
-      - "--api.insecure=true"
-      - "--providers.docker=true"
-      - "--providers.docker.exposedbydefault=false"
-      - "--providers.file.directory=/certs/"
-      - "--entrypoints.web.address=:80"
-      - "--entryPoints.websecure.address=:443"
-      - "--entrypoints.web.http.redirections.entryPoint.to=websecure"
-      - "--serverstransport.insecureskipverify=true"
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - "/var/run/docker.sock:/var/run/docker.sock:ro"
-      - "./certs/:/certs/"
-  nexus:
-    image: sonatype/nexus3:3.80.0
-    restart: unless-stopped
-    volumes:
-        - '/data/nexus-data:/nexus-data'
-    labels:
-      - "traefik.enable=true"
-      - "traefik.http.routers.registry.rule=Host(`registry.example.com`) && PathPrefix(`/`)"
-      - "traefik.http.services.registry.loadbalancer.server.port=8081"
-      - "traefik.http.routers.registry.service=nexus"
-      - "traefik.http.routers.registry.entrypoints=websecure"
-      - "traefik.http.routers.registry.tls=true"
-      - "traefik.http.routers.dockerhub.rule=Host(`registry.example.com`) && PathPrefix(`/v2`)"
-      - "traefik.http.services.dockerhub.loadbalancer.server.port=8082"
-      - "traefik.http.routers.dockerhub.service=dockerhub"
-      - "traefik.http.routers.dockerhub.entrypoints=websecure"
-      - "traefik.http.routers.dockerhub.tls=true"
-      - "traefik.http.routers.hosted.rule=Host(`registry.example.com`) && PathPrefix(`/v2/hosted`)"
-      - "traefik.http.services.hosted.loadbalancer.server.port=8083"
-      - "traefik.http.routers.hosted.service=hosted"
-      - "traefik.http.routers.hosted.entrypoints=websecure"
-      - "traefik.http.routers.hosted.tls=true"
-```
-
-- traefik provides secure HTTPS access. Each PathPrefix points to a specific repository path (/, /v2, /v2/hosted).
-
-- Start the application:
-
-```bash
-sudo docker-compose up -d
-```
-
-### 6. Configure Repositories in Nexus UI
-
-#### 6.1 Docker Proxy Repository (for Docker Hub)
-
-- A proxy repository for pulling images from Docker Hub.
-
-- Before creating the proxy, ensure that a blob store named `dockerhub-proxy` exists.
-
-1. Log into the Nexus UI:  
-   `https://registry.example.com`
-2. Navigate to **Repositories**.
-3. Click **Create repository**.
-4. Select **docker (proxy)** as the repository type.
-5. Fill in the following fields:
-   - **Name**: `dockerhub-proxy`
-   - **Remote URL**: `https://registry-1.docker.io`
-   - Enable **Use the Nexus Repository Manager truststore**
-   - **Blob store**: `dockerhub-proxy`
-6. Click **Save**.
-
-
-#### 6.2 Docker Hosted Repository
-
-- Used for hosting your own pushed Docker images.
-
-- Before creating the hosted repo, ensure that a blob store named `docker-hosted` exists.
-
-1. Log into the Nexus UI:  
-   `https://registry.example.com`
-2. Navigate to **Repositories**.
-3. Click **Create repository**.
-4. Select **docker (hosted)** as the repository type.
-5. Fill in the following fields:
-   - **Name**: `hosted`
-   - **HTTP**: `8083`
-   - **Remote URL**: `https://registry-1.docker.io`
-   - Enable **Use the Nexus Repository Manager truststore**
-   - **Blob store**: `docker-hosted`
-6. Click **Save**.
-
-
-### 7. Manual Test via Docker
-
-- Perform the following steps to validate your proxy and hosted registries:
-
-```bash
-# Login to Nexus Docker registry
-docker login registry.example.com
-
-# Pull an image using the proxy repository
-docker pull registry.example.com/nginx:latest
-
-# Tag and push the image to the hosted repository
-docker tag registry.example.com/nginx:latest registry.example.com/hosted/nginx:v1
-docker push registry.example.com/hosted/nginx:v1
-```
-
-- In the Nexus UI:
-  - The nginx image should appear under dockerhub-proxy (fetched via proxy)
-  - The nginx:v1 image should appear under hosted (pushed manually)
-
-
-## 2. RKE2 Cluster Installation with Ansible
+## 1. RKE2 Cluster Installation with Ansible
 
 This guide describes how to set up an RKE2 Kubernetes cluster using Ansible and a locally downloaded tarball.
 
@@ -228,103 +9,20 @@ This guide describes how to set up an RKE2 Kubernetes cluster using Ansible and 
 - Ansible installed on your local machine
 - SSH access to your target servers
 - SSH private key (.pem) file if required
-- Access to a private Docker registry
+- Harbor registry with a Docker Hub proxy cache project (e.g. `dockerhub`)
+- Nodes can reach the internet through the corporate proxy (for OS packages)
 - `kubectl` installed locally (optional for testing after setup)
 
 ---
 
-### 1. Add Configuration to docker-compose.yml
-
-- Add the following lines to your docker-compose.yml file:
-
-```bash
-vi docker-compose.yml
-```
-
-```yaml
-      - "traefik.http.routers.quay.rule=Host(`registry.example.com`) && PathPrefix(`/v2/quay`)"
-      - "traefik.http.services.quay.loadbalancer.server.port=8084"
-      - "traefik.http.routers.quay.service=hosted"
-      - "traefik.http.routers.quay.entrypoints=websecure"
-      - "traefik.http.routers.quay.tls=true"
-```
-
-- Restart the application:
-
-```bash
-sudo docker-compose down
-sudo docker-compose up -d
-```
-
-### 2. Configure Repositories via Nexus UI
-
-#### 2.1 Docker Proxy Repository (for quay.io)
-
-- A proxy repository used for pulling container images from `quay.io`
-
-- Before creating the proxy repository, ensure that a blob store named `quay-proxy` exists.
-
-
-1. Log into the Nexus UI:  
-   `https://registry.example.com`
-2. Navigate to **Repositories**.
-3. Click **Create repository**.
-4. Select **docker (proxy)** as the repository type.
-5. Fill in the following fields:
-   - **Name**: `quay-proxy`
-   - **HTTP**: `8084`
-   - **Remote URL**: `https://quay.io`
-   - Enable **Use the Nexus Repository Manager truststore**
-   - **Blob store**: `quay-proxy`
-6. Click **Save**.
-
-#### 2.2 Docker Group Repository
-
-- Combines multiple proxy repositories into one single endpoint for clients.
-
-- Before creating the group repository, ensure that a blob store named `docker-group` exists.
-
-1. Log into the Nexus UI:  
-   `https://registry.example.com`
-2. Navigate to **Repositories**.
-3. Click **Create repository**.
-4. Select **docker (group)** as the repository type.
-5. Fill in the following fields:
-   - **Name**: `docker-group`
-   - **HTTP**: `8082`
-   - **Member repositories**: `dockerhub-proxy` and `quay-proxy`
-   - **Blob store**: `docker-group`
-6. Click **Save**.
-
-### 3. Manual Docker Test
-
-- Use the following commands to test the functionality of the proxy and group repositories on Nexus:
-
-```bash
-# Login to the Nexus Docker registry
-docker login registry.example.com
-
-# Pull image via dockerhub-proxy
-docker pull registry.example.com/busybox:latest
-
-# Pull image via quay-proxy
-docker pull registry.example.com/prometheus/node-exporter:latest
-```
-
-- In Nexus UI:
-  - The busybox image should appear under `dockerhub-proxy` (indicating it was pulled via proxy).
-  - The node-exporter image should appear under `quay-proxy` (indicating it was pulled via proxy).
-
-
-
-### 4. Clone the Repository
+### 1. Clone the Repository
 
 ```bash
 git clone https://github.com/hepapi/rke2-ansible-proxy.git
 ```
 
 
-### 5. Prepare the RKE2 Tarball
+### 2. Prepare the RKE2 Tarball
 
 Navigate to the `client` directory and run the `tarball.sh` script to download the RKE2 tarball:
 
@@ -337,7 +35,7 @@ bash tarball.sh
 > The downloaded tarball path will be required later in the `all.yaml` configuration.
 
 
-### 6. Prepare Ansible Inventory and Configuration
+### 3. Prepare Ansible Inventory and Configuration
 
 Navigate to the Ansible directory:
 
@@ -454,7 +152,7 @@ cluster_rke2_config:
 
 ---
 
-### 7. Verify Ansible Connectivity
+### 4. Verify Ansible Connectivity
 
 Test connection to your nodes:
 
@@ -463,7 +161,7 @@ ansible all -m ping -i inventory/client_tarball/hosts.yml
 ```
 
 
-### 8. Run the Ansible Playbook
+### 5. Run the Ansible Playbook
 
 Install RKE2 on all nodes:
 
@@ -472,7 +170,7 @@ ansible-playbook site.yml -i inventory/client_tarball/hosts.yml -b
 ```
 
 
-### 9. Post-Installation Setup (Master Node)
+### 6. Post-Installation Setup (Master Node)
 
 SSH into your **master node**:
 
@@ -514,7 +212,7 @@ source ~/.bashrc
 kubectl get nodes
 ```
 
-### 10. Accessing the Cluster from a Bastion Host 
+### 7. Accessing the Cluster from a Bastion Host 
 
 - After completing the setup on your master node, you can also manage the cluster remotely from a bastion machine by copying the kubeconfig file.
 
@@ -541,57 +239,26 @@ clusters:
     server: https://<API_FQDN_OR_VIP>:6443   # DEĞİŞTİR: VIP/FQDN 
 ```
 
-##  3. Rancher Deployment in RKE2 Airgap Environment (Using Nexus Helm Proxy)
+## 2. Rancher Deployment
 
 - [📄 Install Rancher](https://ranchermanager.docs.rancher.com/getting-started/installation-and-upgrade/install-upgrade-on-a-kubernetes-cluster) 
 
-### 1. Creating a Helm Proxy Repository on Nexus
+### 1. Add the Rancher Helm Repository
 
-- To access Rancher's Helm charts in an airgap environment, we create a Helm proxy repository in Nexus.
-
-### 1.1. Steps to Create Helm Proxy Repo
-
-1. Log in to Nexus UI: `https://registry.example.com`
-2. Go to the **Repositories** menu.
-3. Select **Create repository**.
-4. Choose the **helm (proxy)** repository type.
-5. Fill in the following information:
-   - **Name**: `rancherhelm-proxy`
-   - **Remote URL**: `https://releases.rancher.com/server-charts/stable`
-   - **Use the Nexus Repository Manager truststore**: Enable this option.
-   - **Blob store**: Choose `rancherhelm`.
-6. Click **Save**.
-
-> **Note:** `https://releases.rancher.com/server-charts/stable` is Rancher's official stable Helm charts repository.
-
-
-### 2. Configuring Helm Client to Use Nexus Proxy
-
-- On the bastion machine, run the following commands:
+- On the bastion machine (through the proxy):
 
 ```bash
-helm repo add rancher-stable https://registry.example.com/repository/rancherhelm-proxy
+helm repo add rancher-stable https://releases.rancher.com/server-charts/stable
 helm repo update
 ```
 
-- Download the Rancher Helm chart to the bastion machine:
-
-```bash
-helm fetch rancher-stable/rancher
-ls
-```
-
-- You should see a file like `rancher-21..1.1.tgz``
-
-- Then verify that the rancherhelm-proxy repository on Nexus has cached the chart.
-
-### 3. Creating a Namespace for Rancher
+### 2. Creating a Namespace for Rancher
 
 ```bash
 kubectl create namespace cattle-system
 ```
 
-### 4. Validating Certificates 
+### 3. Validating Certificates 
 
 - Ensure that the certificate and private key files match correctly.
 
@@ -617,7 +284,7 @@ openssl verify -CAfile cacerts.pem tls.crt
 
 - If the modulus values match, it means the certificate and key pair correctly.
 
-### 5. Preparing the Certificate File
+### 4. Preparing the Certificate File
 
 - Rename the fullchain file to `cacerts.pem:`
 
@@ -625,7 +292,7 @@ openssl verify -CAfile cacerts.pem tls.crt
 mv fullchain.pem cacerts.pem
 ```
 
-### 6. Creating TLS Secrets
+### 5. Creating TLS Secrets
 
 [📄 Adding TLS Secrets ](https://ranchermanager.docs.rancher.com/getting-started/installation-and-upgrade/resources/add-tls-secrets)
 
@@ -643,7 +310,7 @@ kubectl -n cattle-system create secret generic tls-ca --from-file=cacerts.pem
 kubectl -n cattle-system create secret tls tls-rancher-ingress --cert=tls.crt --key=tls.key
 ```
 
-### 7. Preparing Rancher Values File (ranchervalues.yaml)
+### 6. Preparing Rancher Values File (ranchervalues.yaml)
 
 ```bash
 vi ranchervalues.yaml
@@ -658,7 +325,6 @@ ingress:
   tls:
     source: secret
 privateCA: true
-systemDefaultRegistry: "registry.example.com"
 auditLog:
   destination: sidecar
   hostPath: /var/log/rancher/audit/
@@ -670,7 +336,7 @@ auditLog:
 
 **Not**: The `bootstrapPassword` field is the initial password you will use to log into Rancher UI.
 
-### 8. Deploying Rancher with Helm
+### 7. Deploying Rancher with Helm
 
 ```bash
 helm install rancher rancher-stable/rancher --namespace cattle-system -f ranchervalues.yaml
@@ -689,7 +355,7 @@ NAME      DESIRED   CURRENT   UP-TO-DATE   AVAILABLE   AGE
 rancher   3         3         3            3           3m
 ```
 
-### 9. Verifying Ingress
+### 8. Verifying Ingress
 
 - Verify that the ingress resource has been created:
 
@@ -699,7 +365,7 @@ kubectl -n cattle-system get ing
 
 - You should see an ingress object pointing to the three master nodes.
 
-### 10. Accessing Rancher UI
+### 9. Accessing Rancher UI
 
 - Open your browser and navigate to:
 
@@ -709,7 +375,7 @@ https://rke-nonprod.example.com
 
 - After logging in with the `bootstrapPassword`, you will access the Rancher UI.
 
-### 11. Testing Node Reboots
+### 10. Testing Node Reboots
 
 - To ensure that everything works correctly, you can reboot your nodes and check if Rancher and the ingress controller stay healthy:
 
@@ -721,7 +387,7 @@ sudo reboot
 - After rebooting the nodes, verify that you can still access the Rancher UI.
 
 
-### 12. Adding CA Certificate to Downstream Clusters
+### 11. Adding CA Certificate to Downstream Clusters
 
 - Copy the Rancher CA certificate (cacerts.pem) to `each downstream cluster node`:
 
@@ -743,7 +409,7 @@ curl -v https://<YourRancherFQDNName>
 ```
 - If the TLS handshake succeeds without certificate errors, the CA is trusted correctly.
 
-### 13. Importing Existing Clusters via Rancher UI
+### 12. Importing Existing Clusters via Rancher UI
 
 - Login to Rancher UI
 
@@ -759,7 +425,7 @@ https://<YourRancherFQDNName>
 kubectl apply -f https://<YourRancherFQDNName>/v3/import/xxxx.yaml
 ```
 
-### 14. Running the Import Command on Downstream Cluster
+### 13. Running the Import Command on Downstream Cluster
 
 - On the downstream cluster’s bastion or management node, run the generated command:
 
@@ -773,7 +439,7 @@ kubectl apply -f https://<YourRancherFQDNName>/v3/import/xxxx.yaml
 
 
 
-## 4. NFS Installation in Airgap Environment (Using Nexus Helm & Docker Proxy)
+## 3. NFS Installation
 
 ### 1. Installing NFS Client on Nodes
 
@@ -795,7 +461,6 @@ sudo systemctl status nfs-client.target
 sudo mkdir -p /mnt/test-nfs
 sudo mount -t nfs <NFS_SERVER_IP>:/<Your_Path> /mnt/test-nfs
 
-sudo mount -t nfs stlbtfile:/stbtfile_NFS_FS/rancher_test /mnt/test-nfs
 ```
 
 - If the mount is successful, you should be able to write files under /mnt/test-nfs
@@ -807,80 +472,21 @@ sudo umount -l /mnt/test-nfs
 ```
   
 
-### 3. Creating a Helm Proxy Repository on Nexus
+### 3. Add the Helm Repository
 
-#### 3.1. Helm Proxy Repository Creation Steps
-1. Log into the Nexus UI:  
-   `https://registry.example.com`
-2. Navigate to **Repositories**.
-3. Click **Create repository**.
-4. Choose **helm (proxy)** as the repository type.
-5. Fill in the following fields:
-   - **Name**: `nfs_subdir_proxy`
-   - **Remote URL**: `https://kubernetes-sigs.github.io/nfs-subdir-external-provisioner/`
-   - Enable **Use the Nexus Repository Manager truststore**
-   - **Blob store**: `registry-k8s`
-6. Click **Save**.
-
-
-### 4. Creating a Docker Proxy Repository on Nexus
-
-1. Log into the Nexus UI:  
-   `https://registry.example.com`
-2. Navigate to **Repositories**.
-3. Click **Create repository**.
-4. Select **docker (proxy)** as the repository type.
-5. Fill in the following fields:
-   - **Name**: `registry_k8s_proxy`
-   - **Remote URL**: `https://registry.k8s.io`
-   - Enable **Use the Nexus Repository Manager truststore**
-   - **Blob store**: `registry-k8s`
-6. Click **Save**.
-
-
-### 5. Adding Proxy to Docker Group Repository
-
-- Ensure that `registry_k8s_proxy` is added to the group repository along with `dockerhub-proxy` and `quay-proxy`.
-
-### 6. Add Traefik Proxy Rules
-
-- Add the following lines to your docker-compose.yaml file:
-
-```yaml
-- "traefik.http.routers.k8sproxy.rule=Host(`registry.example.com`) && PathPrefix(`/v2/k8s`)"
-- "traefik.http.services.k8sproxy.loadbalancer.server.port=8085"
-- "traefik.http.routers.k8sproxy.service=k8sproxy"
-- "traefik.http.routers.k8sproxy.entrypoints=websecure"
-- "traefik.http.routers.k8sproxy.tls=true"
-```
-- Then restart:
+- [📄 NFS Helm Chart](https://artifacthub.io/packages/helm/nfs-subdir-external-provisioner/nfs-subdir-external-provisioner)
 
 ```bash
-docker-compose down
-
-docker-compose up -d
-```
-
-
-### 7. Add Helm Repository via Nexus Proxy
-
-- We will deploy this Helm chart to the downstream cluster.
-
-```bash
-kx test
-```
-
-- [📄 NFS Helm Chart](https://artifacthub.io/packages/helm/nfs-subdir-external-provisioner/nfs-subdir-external-provisioner) 
-
-```bash
-helm repo add nfs-subdir-external-provisioner https://<nexus-ip-or-dns>/repository/nfs_subdir_proxy/
-
-helm repo add nfs-subdir-external-provisioner https://registry.example.com/repository/nfs_subdir_proxy/ # (You can get this part from the Nexus repository URL)
-
+helm repo add nfs-subdir-external-provisioner https://kubernetes-sigs.github.io/nfs-subdir-external-provisioner/
 helm repo update
 ```
 
-### 8. Prepare values.yaml
+> **Not:** Cluster imajlari containerd tarafindan Harbor uzerinden cekilir. Docker Hub disindaki
+> registry'ler (`quay.io`, `registry.k8s.io`, `docker.elastic.co`, `cr.fluentbit.io`) icin Harbor'da
+> ayri proxy cache projesi acilmali ve `inventory/client_tarball/files/registries.yaml` dosyasina
+> ilgili mirror eklenmelidir (dosyada yorum satiri olarak ornekleri var).
+
+### 4. Prepare values.yaml
 
 ```bash
 mkdir nfs
@@ -889,8 +495,8 @@ vi values.yaml
 
 ```yaml
 nfs:
-  server: stlbtfile    # NFS IP
-  path: /stlbtfile_NFS_FS/rancher_test   # NFS Path
+  server: <NFS_SERVER>    # DEĞİŞTİR: NFS IP/FQDN
+  path: <NFS_PATH>        # DEĞİŞTİR: NFS export path
   reclaimPolicy: Retain
 storageClass:
   allowVolumeExpansion: true
@@ -903,14 +509,15 @@ storageClass:
   pathPattern: ${.PVC.namespace}-${.PVC.name}
 ```
 
-### 9. Pull Required Image (Manual Check)
+### 5. Pull Required Image (Manual Check)
 
 ```bash
-docker image pull registry.k8s.io/sig-storage/nfs-subdir-external-provisioner:v4.0.2
+sudo /var/lib/rancher/rke2/bin/crictl --runtime-endpoint unix:///run/k3s/containerd/containerd.sock \
+  pull registry.k8s.io/sig-storage/nfs-subdir-external-provisioner:v4.0.2
 ```
 **Not:**  If network is slow, the pod may fall into `ErrImagePull`.
 
-### 10. Deploy NFS Subdir External Provisioner with Helm
+### 6. Deploy NFS Subdir External Provisioner with Helm
 
 ```bash
 helm install nfs-subdir-external-provisioner nfs-subdir-external-provisioner/nfs-subdir-external-provisioner \
@@ -918,12 +525,10 @@ helm install nfs-subdir-external-provisioner nfs-subdir-external-provisioner/nfs
     -n nfs-subdir-external-provisioner --create-namespace
 ```
 
-### 11. Verify Deployment
+### 7. Verify Deployment
 
 ```bash
-kn nfs-subdir-external-provisioner
-
-watch kubectl get pods
+watch kubectl get pods -n nfs-subdir-external-provisioner
 ```
 - Expected:
 
@@ -936,7 +541,7 @@ nfs-client-provisioner-7d8b6fc8f7-nxcv      1/1     Running   0          1m
 kubectl get storageclass
 ```
 
-### 12. Create Test PVC and Pod
+### 8. Create Test PVC and Pod
 
 ```bash
 vi testpvc.yaml
@@ -991,42 +596,22 @@ ls -l
 - If hello.txt is listed, the NFS setup is successful.
 
 
-## 5. Installing kube-prometheus-stack to RKE2 Cluster
+## 4. Installing kube-prometheus-stack to RKE2 Cluster
 
-This section describes how to deploy the **kube-prometheus-stack** on an air-gapped RKE2 cluster using Helm and Nexus as a Helm proxy.
-
----
-
-### 1. Add the Helm Proxy Repository in Nexus
-
-To access the `kube-prometheus-stack` chart in an airgap environment, create a Helm proxy repository in Nexus.
-
-1. Log into Nexus UI:
-   `https://registry.example.com`
-2. Navigate to **Repositories** > **Create repository**.
-3. Choose **helm (proxy)**.
-4. Fill in the following details:
-
-   * **Name**: `prometheus-proxy`
-   * **Remote URL**: `https://prometheus-community.github.io/helm-charts`
-   * Enable **Use the Nexus Repository Manager truststore**
-   * **Blob store**: `kube-prometheus-helm-proxy`
-5. Click **Save**.
+This section describes how to deploy the **kube-prometheus-stack** on the RKE2 cluster using Helm.
 
 ---
 
-### 2. Configure Helm on Bastion Machine
-
-Add the new Nexus-based Helm repo and update it:
+### 1. Add the Helm Repository
 
 ```bash
-helm repo add prometheus-community https://registry.example.com/repository/prometheus-proxy/
+helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
 helm repo update
 ```
 
 ---
 
-### 3. Prepare Custom `values.yaml`
+### 2. Prepare Custom `values.yaml`
 
 Create and edit the `values.yaml` file with the configuration below:
 
@@ -1115,7 +700,7 @@ prometheus:
 
 ---
 
-### 4. Install kube-prometheus-stack with Helm
+### 3. Install kube-prometheus-stack with Helm
 
 Create a namespace and install the chart:
 
@@ -1129,7 +714,7 @@ helm install kube-prometheus prometheus-community/kube-prometheus-stack \
 
 ---
 
-### 5. Verify the Installation
+### 4. Verify the Installation
 
 Check the pods:
 
@@ -1161,7 +746,7 @@ kube-prometheus-prometheus     prometheus.example.com  <IP>            80      1
 
 ---
 
-### 6. Access the Dashboards
+### 5. Access the Dashboards
 
 * **Grafana**:
   Visit `https://grafana.example.com` in your browser.
@@ -1171,130 +756,25 @@ kube-prometheus-prometheus     prometheus.example.com  <IP>            80      1
   Visit `https://prometheus.example.com`
 
 
-## 6. Installing Elasticserch, Kibana and Fluenbit
+## 5. Installing Elasticserch, Kibana and Fluenbit
 
 
-- This section walks you through setting up Elasticsearch, Kibana, and Fluent Bit using Helm charts, configuring Nexus as a proxy for required repositories, and routing through Traefik for secure access.
+- This section walks you through setting up Elasticsearch, Kibana, and Fluent Bit using Helm charts.
 
-### 1. Add Configuration to docker-compose.yml
-
-- To expose your services through Traefik, add the following routing rules to your `docker-compose.yml` file:
+### 1. Add Helm Repositories
 
 ```bash
-cd nexus
-vi docker-compose.yml
+helm repo add elastic https://helm.elastic.co
+helm repo add fluent https://fluent.github.io/helm-charts
+helm repo update
 ```
 
-- Add these under the appropriate service’s labels section:
+> **Not:** Cluster imajlari containerd tarafindan Harbor uzerinden cekilir. Docker Hub disindaki
+> registry'ler (`quay.io`, `registry.k8s.io`, `docker.elastic.co`, `cr.fluentbit.io`) icin Harbor'da
+> ayri proxy cache projesi acilmali ve `inventory/client_tarball/files/registries.yaml` dosyasina
+> ilgili mirror eklenmelidir (dosyada yorum satiri olarak ornekleri var).
 
-```yaml
-      - "traefik.http.routers.elkproxy.rule=Host(`registry.example.com`) && PathPrefix(`/v2/elk`)"
-      - "traefik.http.services.elkproxy.loadbalancer.server.port=8086"
-      - "traefik.http.routers.elkproxy.service=elkproxy"
-      - "traefik.http.routers.elkproxy.entrypoints=websecure"
-      - "traefik.http.routers.elkproxy.tls=true"
-```
-- These labels configure Traefik to route incoming traffic from `https://registry.example.com/v2/elk` to the elkproxy service.
-
-- Restart your containers for the changes to take effect:
-
-```bash
-sudo docker-compose down
-sudo docker-compose up -d
-```
-
-### 2. Configure Repositories in Nexus UI
-
-#### 2.1 Docker Proxy Repository Elasticsearch and Fluent Bit
-
-- Create a proxy repository to pull Docker images from `docker.elastic.co`.
-
-- Make sure a blob store named `elastic_docker_proxy` exists before proceeding.
-
-1. Log into the Nexus UI:  
-   `https://registry.example.com`
-2. Navigate to **Repositories**.
-3. Click **Create repository**.
-4. Select **docker (proxy)** as the repository type.
-5. Fill in the following fields:
-   - **Name**: `elastic_docker_proxy`
-   - **Remote URL**: `https://docker.elastic.co`
-   - Enable **Use the Nexus Repository Manager truststore**
-   - **Blob store**: `elastic_docker_proxy`
-6. Click **Save**.
-
-
-- Make sure a blob store named `fluenbit_docker_proxy` exists before proceeding.
-
-1. Log into the Nexus UI:  
-   `https://registry.example.com`
-2. Navigate to **Repositories**.
-3. Click **Create repository**.
-4. Select **docker (proxy)** as the repository type.
-5. Fill in the following fields:
-   - **Name**: `fluentbit_docker_proxy`
-   - **Remote URL**: `https://cr.fluentbit.io`
-   - Enable **Use the Nexus Repository Manager truststore**
-   - **Blob store**: `fluenbit_docker_proxy`
-6. Click **Save**.
-
-
-
-#### 2.2. Helm Proxy Repositories for Elasticsearch and Fluent Bit
-
-- We’ll need two Helm proxy repositories for pulling Helm charts.
-
-- Ensure a blob store named `elastic_helm_proxy` exists.
-
-1. Log into the Nexus UI:  
-   `https://registry.example.com`
-2. Navigate to **Repositories**.
-3. Click **Create repository**.
-4. Choose **helm (proxy)** as the repository type.
-5. Fill in the following fields:
-   - **Name**: `fluentbit_helm_proxy`
-   - **Remote URL**: `https://fluent.github.io/helm-charts`
-   - Enable **Use the Nexus Repository Manager truststore**
-   - **Blob store**: `elastic_helm_proxy`
-6. Click **Save**.
-
-
-1. Log into the Nexus UI:  
-   `https://registry.example.com`
-2. Navigate to **Repositories**.
-3. Click **Create repository**.
-4. Choose **helm (proxy)** as the repository type.
-5. Fill in the following fields:
-   - **Name**: `elastic_helm_proxy`
-   - **Remote URL**: `https://helm.elastic.co`
-   - Enable **Use the Nexus Repository Manager truststore**
-   - **Blob store**: `elastic_helm_proxy`
-6. Click **Save**.
-
-
-### 3. Add Elastic and Fluent Docker Proxy to Group Repository
-
-- Make sure your group Docker repository includes the following members: 
-  - dockerhub-proxy
-  - quay-proxy
-  - registry_k8s_proxy
-  - elastic_docker_proxy
-  - fluenbit_docker_proxy
-
-- This allows your Docker clients to fetch images from a single endpoint covering all sources.
-
-
-### 4. Add Helm Repositories via CLI
-
-- Add the previously configured Nexus Helm proxies to your local Helm setup:
-
-```bash
-helm repo add elastic https://registry.example.com/repository/elastic_helm_proxy
-
-helm repo add fluent https://registry.example.com/repository/fluentbit_helm_proxy
-```
-
-### 5. Copy Deployment Files
+### 2. Copy Deployment Files
 
 - Prepare the directory and fetch your deployment files:
 
@@ -1318,7 +798,7 @@ secret:
 ```
 
 
-### 6. Install Elasticsearch
+### 3. Install Elasticsearch
 
 - Install the Elasticsearch Helm chart using your custom `elastic.yaml`:
 
@@ -1335,7 +815,7 @@ helm upgrade --install elasticsearch elastic/elasticsearch \
 watch kubectl get pods -n logging
 ```
 
-### 7. Install Kibana
+### 4. Install Kibana
 
 - Deploy Kibana with your custom values:
 
@@ -1351,7 +831,7 @@ helm upgrade --install kibana elastic/kibana \
 kubectl get all -n logging
 ```
 
-### 8. Accessing Kibana (Without Ingress)
+### 5. Accessing Kibana (Without Ingress)
 
 - If there is no Ingress defined, change the service type to NodePort to access Kibana via browser:
 
@@ -1375,7 +855,7 @@ spec:
 http://<NodeIP>:<NodePort>
 ```
 
-### 9. Install Fluent Bit
+### 6. Install Fluent Bit
 
 - Fluent Bit is used to collect and forward RKE2 audit logs to Elasticsearch for centralized log storage, monitoring, and analysis via Kibana.
 
@@ -1569,7 +1049,7 @@ helm upgrade --install fluentbit fluent/fluent-bit \
 watch kubectl get pods -n logging
 ```
 
-### 10.  Create Index Pattern in Kibana UI
+### 7. Create Index Pattern in Kibana UI
 
 - To visualize logs sent by Fluent Bit, we need to define an index pattern in Kibana. This pattern tells Kibana how to match and read indices stored in Elasticsearch.
 

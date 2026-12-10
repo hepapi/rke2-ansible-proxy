@@ -6,12 +6,28 @@ mirrors:
       - "https://harbor.example.com"   # DEĞİŞTİR: Harbor adresi
     rewrite:
       "^(.*)$": "dockerhub/$1"        # DEĞİŞTİR: Harbor'daki proxy cache proje adi
-  # quay.io imajlari (orn. cert-manager) icin Harbor'da quay proxy cache projesi varsa:
-  # quay.io:
+  # Docker Hub disindaki registry'ler icin Harbor'da ayri proxy cache projesi acilip
+  # asagidaki ornekler acilabilir (proje adlari ornektir):
+  # quay.io:              # orn. cert-manager
   #   endpoint:
   #     - "https://harbor.example.com"
   #   rewrite:
   #     "^(.*)$": "quay/$1"
+  # registry.k8s.io:      # orn. nfs-subdir-external-provisioner
+  #   endpoint:
+  #     - "https://harbor.example.com"
+  #   rewrite:
+  #     "^(.*)$": "k8s/$1"
+  # docker.elastic.co:    # Elasticsearch / Kibana
+  #   endpoint:
+  #     - "https://harbor.example.com"
+  #   rewrite:
+  #     "^(.*)$": "elastic/$1"
+  # cr.fluentbit.io:      # Fluent Bit
+  #   endpoint:
+  #     - "https://harbor.example.com"
+  #   rewrite:
+  #     "^(.*)$": "fluentbit/$1"
 
 configs:
   harbor.example.com:                  # DEĞİŞTİR: Harbor adresi (endpoint ile ayni)
