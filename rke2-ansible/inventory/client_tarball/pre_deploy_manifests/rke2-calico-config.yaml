@@ -1,5 +1,6 @@
-# rke2-calico chart'ina ek ayar. Chart'in diger felixConfiguration varsayilanlari korunur.
-# Calico (felix) iptables backend'i otomatik algilama yerine nft'ye sabitlenir.
+# Calico'yu nftables dataplane ile calistirir (RKE2 >= v1.34.10 / v1.35.7 / v1.36.3).
+# kube-proxy tarafi: group_vars/all.yml -> cluster_rke2_config.kube-proxy-arg: proxy-mode=nftables
+# Ref: https://docs.rke2.io/networking/basic_network_options (Nftables support)
 apiVersion: helm.cattle.io/v1
 kind: HelmChartConfig
 metadata:
@@ -7,5 +8,8 @@ metadata:
   namespace: kube-system
 spec:
   valuesContent: |-
-    felixConfiguration:
-      iptablesBackend: NFT   # Auto | NFT | Legacy
+    installation:
+      calicoNetwork:
+        linuxDataplane: Nftables
+        # hostPort kullanilmayacaksa acilabilir (portmap plugin iptables'a ihtiyac duyar):
+        # hostPorts: Disabled

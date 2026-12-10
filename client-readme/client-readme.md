@@ -30,7 +30,7 @@ Tum degerler dosyalarda `# DEĞİŞTİR` ile isaretlidir. Kontrol icin: `grep -r
 | 2 | `inventory/client_tarball/hosts.yml` | `<MASTER_x_IP>`, `<WORKER_x_IP>`, `node_name` | Sunucu IP'leri ve node isimleri |
 | 3 | `inventory/client_tarball/group_vars/all.yml` | `rke2_install_local_tarball_path` | tarball.sh'in indirdigi `rke2.linux-amd64.tar.gz` yolu |
 | 4 | `inventory/client_tarball/group_vars/all.yml` | `rke2_install_version` | 1. maddedeki surum (orn. `v1.31.7+rke2r1`) |
-| 5 | `inventory/client_tarball/pre_deploy_manifests/rke2-calico-config.yaml` | `iptablesBackend` | Calico iptables backend'i (varsayilan `NFT`) |
+| 5 | `inventory/client_tarball/pre_deploy_manifests/rke2-calico-config.yaml` | `linuxDataplane`, `hostPorts` | Calico nftables dataplane (RKE2 >= v1.34.10 / v1.35.7 / v1.36.3 gerekir) |
 | 6 | `inventory/client_tarball/group_vars/all.yml` | `registry_hosts_entry` | Opsiyonel: Harbor DNS'te cozulmuyorsa `"IP FQDN"` |
 | 7 | `inventory/client_tarball/group_vars/all.yml` | `ansible_user`, `ansible_ssh_private_key_file` | SSH kullanicisi ve anahtari |
 | 8 | `inventory/client_tarball/files/registries.yaml` | `endpoint`, `configs` altindaki host | Harbor adresi |
@@ -177,7 +177,9 @@ cluster_rke2_config:
   selinux: false
 ```
 
-- Calico'nun iptables backend'i `pre_deploy_manifests/rke2-calico-config.yaml` ile `NFT`'ye sabitlenir:
+- **nftables modu** ([RKE2 docs](https://docs.rke2.io/networking/basic_network_options)). Sadece **v1.34.10+, v1.35.7+, v1.36.3+** surumlerde desteklenir:
+  - kube-proxy: `group_vars/all.yml` → `cluster_rke2_config.kube-proxy-arg: [proxy-mode=nftables]` (server + agent)
+  - Calico: `pre_deploy_manifests/rke2-calico-config.yaml`
 
 ```yaml
 apiVersion: helm.cattle.io/v1
@@ -187,8 +189,10 @@ metadata:
   namespace: kube-system
 spec:
   valuesContent: |-
-    felixConfiguration:
-      iptablesBackend: NFT   # Auto | NFT | Legacy
+    installation:
+      calicoNetwork:
+        linuxDataplane: Nftables
+        # hostPorts: Disabled   # hostPort kullanilmayacaksa (portmap plugin iptables ister)
 ```
 
   Bu klasordeki manifestler ilk server ayaga kalkarken `server/manifests` altina kopyalanir (`rke2_manifest_config_directory`).
@@ -323,8 +327,10 @@ ansible all -i $INV -b -m shell -a "/var/lib/rancher/rke2/bin/crictl --runtime-e
 ansible rke2_servers -i $INV -b -m shell -a "tail -n 3 /var/lib/rancher/rke2/server/logs/audit.log"
 # audit log JSON formatinda yaziliyor olmali
 ansible rke2_servers -i $INV -b -m shell -a "/var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml get pods -A | grep -i calico"
-ansible rke2_servers -i $INV -b -m shell -a "/var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml get felixconfiguration default -o jsonpath='{.spec.iptablesBackend}'"
-# beklenen: NFT
+ansible rke2_servers -i $INV -b -m shell -a "/var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml get installation default -o jsonpath='{.spec.calicoNetwork.linuxDataplane}'"
+# beklenen: Nftables
+ansible all -i $INV -b -m shell -a "nft list tables | grep -E 'kube-proxy|calico'"
+# beklenen: "table ip kube-proxy" ve calico tablolari
 ```
 
 ### 7. Accessing the Cluster from a Bastion Host 

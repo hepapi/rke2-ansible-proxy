@@ -5,7 +5,7 @@ Sunucularin internete proxy uzerinden ciktigi, imajlarin Harbor (Docker Hub prox
 
 ## Upstream'e gore farklar
 - `roles/rke2/tasks/pre_customer.yml`: ulimit, sysctl, swap kapatma, br_netfilter, opsiyonel `/etc/hosts` kaydi.
-- `inventory/client_tarball`: Calico CNI (iptables backend `HelmChartConfig` ile NFT'ye sabit), Harbor `dockerhub` proxy mirror'i, audit policy + audit log ayarlari.
+- `inventory/client_tarball`: Calico CNI + kube-proxy nftables modu (RKE2 >= v1.34.10 / v1.35.7 / v1.36.3), Harbor `dockerhub` proxy mirror'i, audit policy + audit log ayarlari.
 
 ## Kurulum oncesi
 `rke2-ansible/inventory/client_tarball/` altinda `# DEĞİŞTİR` ile isaretli tum degerleri doldurun:
