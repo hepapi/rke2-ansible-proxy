@@ -15,6 +15,37 @@ This guide describes how to set up an RKE2 Kubernetes cluster using Ansible and 
 
 ---
 
+### Kurulum Akisi ve Degistirilecek Yerler
+
+Kurulum su sirayla ilerler:
+
+1. Repoyu klonla → 2. RKE2 tarball'unu indir → 3. Asagidaki tablodaki degerleri doldur →
+4. Erisim testlerini calistir (hepsi gecmeli) → 5. Playbook'u calistir → 6. Kurulum sonrasi dogrulama
+
+Tum degerler dosyalarda `# DEĞİŞTİR` ile isaretlidir. Kontrol icin: `grep -rn "DEĞİŞTİR" rke2-ansible/inventory client`
+
+| # | Dosya | Alan | Aciklama |
+|---|-------|------|----------|
+| 1 | `client/tarball.sh` | `RKE2_VER`, `RKE2_DL_URL` (`+rke2rN`) | Kurulacak RKE2 surumu |
+| 2 | `inventory/client_tarball/hosts.yml` | `<MASTER_x_IP>`, `<WORKER_x_IP>`, `node_name` | Sunucu IP'leri ve node isimleri |
+| 3 | `inventory/client_tarball/group_vars/all.yml` | `rke2_install_local_tarball_path` | tarball.sh'in indirdigi `rke2.linux-amd64.tar.gz` yolu |
+| 4 | `inventory/client_tarball/group_vars/all.yml` | `rke2_install_version` | 1. maddedeki surum (orn. `v1.31.7+rke2r1`) |
+| 5 | `inventory/client_tarball/group_vars/all.yml` | `package_proxy`, `package_no_proxy` | dnf icin proxy (sunucuda zaten tanimliysa bos) |
+| 6 | `inventory/client_tarball/group_vars/all.yml` | `registry_hosts_entry` | Opsiyonel: Harbor DNS'te cozulmuyorsa `"IP FQDN"` |
+| 7 | `inventory/client_tarball/group_vars/all.yml` | `ansible_user`, `ansible_ssh_private_key_file` | SSH kullanicisi ve anahtari |
+| 8 | `inventory/client_tarball/files/registries.yaml` | `endpoint`, `configs` altindaki host | Harbor adresi |
+| 9 | `inventory/client_tarball/files/registries.yaml` | `rewrite` (`dockerhub/$1`) | Harbor'daki Docker Hub proxy cache proje adi |
+| 10 | `inventory/client_tarball/files/registries.yaml` | `username`, `password`, `tls` | Harbor kullanici/sifre, sertifika ayari |
+| 11 | `inventory/client_tarball/group_vars/rke2_servers.yml` | `tls-san` | Opsiyonel: LB/VIP FQDN'i |
+| 12 | `inventory/client_tarball/group_vars/rke2_servers.yml` | `etcd-snapshot-*` | Opsiyonel: yedekleme sikligi/saklama |
+| 13 | `inventory/client_tarball/files/audit-policy.yaml` | - | Audit policy (hazir, gerekirse duzenlenir) |
+| 14 | `client/upgrade_plan/server-plan-*.yaml` | `version` | Sadece upgrade yapilacaksa: hedef surum |
+| 15 | `client/rancher/rancher-values.yaml` | `hostname`, `bootstrapPassword` | Sadece Rancher kurulacaksa |
+
+> Dosyalarda **gercek sifre/anahtar commit etmeyin**; repo public'tir.
+
+---
+
 ### 1. Clone the Repository
 
 ```bash
@@ -152,14 +183,74 @@ cluster_rke2_config:
 
 ---
 
-### 4. Verify Ansible Connectivity
+### 4. Erisim Testleri (Kurulum Oncesi)
 
-Test connection to your nodes:
+Playbook'u calistirmadan once asagidaki testlerin **hepsi** basarili olmalidir.
+Komutlar `rke2-ansible` dizininden calistirilir:
 
 ```bash
-ansible all -m ping -i inventory/client_tarball/hosts.yml
+cd rke2-ansible
+export INV=inventory/client_tarball/hosts.yml
+export HARBOR=harbor.example.com      # DEĞİŞTİR: Harbor adresi
 ```
 
+**4.1 Inventory ve playbook kontrolu (kontrol makinesi)**
+
+```bash
+ansible-inventory -i $INV --graph                         # rke2_servers / rke2_agents gruplari dogru mu
+ansible-playbook -i $INV site.yml --syntax-check          # syntax hatasi olmamali
+ls -l <rke2_install_local_tarball_path>                   # tarball kontrol makinesinde var mi
+```
+
+**4.2 SSH ve sudo erisimi**
+
+```bash
+ansible all -i $INV -m ping                               # beklenen: "pong"
+ansible all -i $INV -b -m command -a "id -u"              # beklenen: 0 (sudo calisiyor)
+```
+
+**4.3 Isletim sistemi ve kaynaklar**
+
+```bash
+ansible all -i $INV -m setup -a "filter=ansible_distribution*"   # RHEL/Rocky 8-9 beklenir
+ansible all -i $INV -m command -a "hostname"                     # hostname'ler benzersiz olmali
+ansible all -i $INV -m shell -a "nproc; free -g | grep Mem; df -h / /var | tail -n +2"
+ansible all -i $INV -m command -a "timedatectl show -p NTPSynchronized --value"   # beklenen: yes
+```
+
+**4.4 Proxy uzerinden paket deposu erisimi (dnf)**
+
+```bash
+ansible all -i $INV -b -m command -a "dnf -q makecache"                  # hata vermemeli
+ansible all -i $INV -b -m command -a "dnf -q list --available iptables-nft"
+ansible all -i $INV -m command -a "iptables --version"                   # kuruluysa "(nf_tables)" gorulmeli
+```
+
+> `package_proxy` tanimladiysaniz ve sunucuda dnf proxy'si yoksa, test icin:
+> `ansible all -i $INV -b -m shell -a "https_proxy=<PROXY> dnf -q makecache"`
+
+**4.5 Harbor erisimi (containerd proxy KULLANMAZ, dogrudan erismeli)**
+
+```bash
+ansible all -i $INV -m command -a "getent hosts $HARBOR"                 # DNS cozulmeli
+ansible all -i $INV -m shell -a "curl -sS -o /dev/null -w '%{http_code}\n' --noproxy '*' https://$HARBOR/v2/"
+# beklenen: 401 veya 200 (000 ise erisim/sertifika sorunu var)
+ansible all -i $INV -m shell -a "curl -sS -o /dev/null -w '%{http_code}\n' --noproxy '*' -u '<HARBOR_USER>:<HARBOR_PASSWORD>' https://$HARBOR/api/v2.0/projects/dockerhub"
+# beklenen: 200 (dockerhub proxy cache projesi var ve kullanici erisebiliyor)
+```
+
+> Sertifika hatasi (`curl: (60)`) aliniyorsa Harbor CA'si sunuculara eklenmeli ya da
+> `registries.yaml` icinde `ca_file` tanimlanmali.
+
+**4.6 Node'lar arasi erisim ve firewall**
+
+```bash
+ansible all -i $INV -b -m command -a "systemctl is-active firewalld"     # playbook firewalld'yi kapatir (rke2_ignore_firewalld: false)
+ansible all -i $INV -m shell -a "for h in <MASTER_1_IP> <WORKER_1_IP>; do ping -c1 -W2 \$h >/dev/null && echo \$h ok || echo \$h FAIL; done"
+```
+
+> Gerekli portlar: 6443, 9345 (agent → server), 2379-2380 (server ↔ server), 10250 (tum node'lar),
+> Calico icin 179/TCP (BGP), 4789/UDP (VXLAN), 5473/TCP (Typha).
 
 ### 5. Run the Ansible Playbook
 
@@ -210,6 +301,18 @@ source ~/.bashrc
 
 ```bash
 kubectl get nodes
+```
+
+6. Kurulum sonrasi dogrulama (kontrol makinesinden):
+
+```bash
+ansible rke2_servers -i $INV -b -m shell -a "/var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml get nodes -o wide"
+ansible all -i $INV -b -m shell -a "systemctl is-active rke2-server rke2-agent 2>/dev/null | grep -w active"
+ansible all -i $INV -b -m shell -a "/var/lib/rancher/rke2/bin/crictl --runtime-endpoint unix:///run/k3s/containerd/containerd.sock pull docker.io/library/busybox:latest"
+# Harbor mirror calisiyor mu: imaj cekilmeli ve Harbor'da dockerhub/library/busybox gorunmeli
+ansible rke2_servers -i $INV -b -m shell -a "tail -n 3 /var/lib/rancher/rke2/server/logs/audit.log"
+# audit log JSON formatinda yaziliyor olmali
+ansible rke2_servers -i $INV -b -m shell -a "/var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml get pods -n kube-system | grep -i calico"
 ```
 
 ### 7. Accessing the Cluster from a Bastion Host 

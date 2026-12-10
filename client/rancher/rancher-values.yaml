@@ -48,7 +48,7 @@ agentTLSMode: ""
 #   value: "1.0"
 
 # Fully qualified name to reach your Rancher server
-hostname: rancher.example.com
+hostname: rancher.example.com   # DEĞİŞTİR
 
 ## Optional array of imagePullSecrets containing private registry credentials
 ## Ref: https://kubernetes.io/docs/tasks/configure-pod-container/pull-image-private-registry/
@@ -174,7 +174,7 @@ postDelete:
   ignoreTimeoutError: false
 
 # Set a bootstrap password. If leave empty, a random password will be generated.
-bootstrapPassword: ""
+bootstrapPassword: ""   # DEĞİŞTİR
 
 startupProbe:
   ## should be ready within 2 minutes
