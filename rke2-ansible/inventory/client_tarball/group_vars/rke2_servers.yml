@@ -1,0 +1,16 @@
+---
+rke2_audit_policy_config_file_path: "{{ inventory_dir }}/files/audit-policy.yaml"
+group_rke2_config:
+  cni: calico
+  etcd-snapshot-schedule-cron: "0 */8 * * *"
+  etcd-snapshot-retention: 21
+  node-name: "{{ node_name }}"
+  # tls-san:
+  #   - <API_FQDN_OR_VIP>   # DEĞİŞTİR (opsiyonel): LB/VIP FQDN'i
+  audit-policy-file: /etc/rancher/rke2/audit-policy.yaml
+  kube-apiserver-arg:
+    - audit-log-path=/var/lib/rancher/rke2/server/logs/audit.log
+    - audit-log-format=json
+    - audit-log-maxage=7
+    - audit-log-maxbackup=5
+    - audit-log-maxsize=100

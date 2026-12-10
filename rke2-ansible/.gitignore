@@ -1,0 +1,12 @@
+*.retry
+.cache/
+
+venv/
+.venv/
+
+.ansible/
+
+
+sample_files/tarball_install/*
+!sample_files/tarball_install/README.md
+.DS_Store

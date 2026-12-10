@@ -1,0 +1,27 @@
+---
+# ---------------------------------------------------------------------------
+# "DEĞİŞTİR" ile isaretli tum degerler musteri ortamina gore doldurulmalidir.
+# ---------------------------------------------------------------------------
+
+# RKE2 kurulum tarball'u (Ansible kontrol makinesindeki yol)
+rke2_install_local_tarball_path: "/path/to/rke2_install/<RKE2_VERSION>/rke2.linux-amd64.tar.gz"  # DEĞİŞTİR
+rke2_install_version: "<RKE2_VERSION>"  # DEĞİŞTİR: ornek "v1.31.7+rke2r1"
+
+# Registry (Harbor - Docker Hub proxy cache) ayari
+rke2_registry_config_file_path: "{{ inventory_dir }}/files/registries.yaml"
+
+# Paketler (iptables-nft vb.) proxy uzerinden dnf ile kurulur.
+# Sunucuda dnf proxy'si zaten tanimliysa bos birakilabilir.
+package_proxy: ""                                # DEĞİŞTİR: ornek "http://<PROXY_HOST>:<PROXY_PORT>"
+package_no_proxy: "localhost,127.0.0.1"          # DEĞİŞTİR: ic domain/IP bloklari eklenebilir
+
+# Registry DNS'te cozulmuyorsa doldurun ("IP FQDN"), aksi halde bos birakin.
+registry_hosts_entry: ""                         # DEĞİŞTİR (opsiyonel)
+
+# SSH erisimi
+ansible_user: "<SSH_USER>"                                # DEĞİŞTİR
+ansible_ssh_private_key_file: "/path/to/<SSH_KEY>.pem"    # DEĞİŞTİR
+ansible_python_interpreter: "/usr/bin/python3"
+
+cluster_rke2_config:
+  selinux: false
