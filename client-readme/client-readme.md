@@ -608,9 +608,10 @@ helm repo update
 ```
 
 > **Not:** Cluster imajlari containerd tarafindan Harbor uzerinden cekilir. Docker Hub disindaki
-> registry'ler (`quay.io`, `registry.k8s.io`, `docker.elastic.co`, `cr.fluentbit.io`) icin Harbor'da
+> registry'ler (`quay.io`, `registry.k8s.io`, `docker.elastic.co`) icin Harbor'da
 > ayri proxy cache projesi acilmali ve `inventory/client_tarball/files/registries.yaml` dosyasina
 > ilgili mirror eklenmelidir (dosyada yorum satiri olarak ornekleri var).
+> `cr.fluentbit.io` Docker Hub'in onyuzudur; ayri proje gerekmez, mirror'i `dockerhub/$1` rewrite ile eklemek yeterlidir.
 
 ### 4. Prepare values.yaml
 
@@ -896,9 +897,10 @@ helm repo update
 ```
 
 > **Not:** Cluster imajlari containerd tarafindan Harbor uzerinden cekilir. Docker Hub disindaki
-> registry'ler (`quay.io`, `registry.k8s.io`, `docker.elastic.co`, `cr.fluentbit.io`) icin Harbor'da
+> registry'ler (`quay.io`, `registry.k8s.io`, `docker.elastic.co`) icin Harbor'da
 > ayri proxy cache projesi acilmali ve `inventory/client_tarball/files/registries.yaml` dosyasina
 > ilgili mirror eklenmelidir (dosyada yorum satiri olarak ornekleri var).
+> `cr.fluentbit.io` Docker Hub'in onyuzudur; ayri proje gerekmez, mirror'i `dockerhub/$1` rewrite ile eklemek yeterlidir.
 
 ### 2. Copy Deployment Files
 

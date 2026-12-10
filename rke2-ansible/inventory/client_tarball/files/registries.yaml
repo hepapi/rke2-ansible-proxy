@@ -23,11 +23,11 @@ mirrors:
   #     - "https://harbor.example.com"
   #   rewrite:
   #     "^(.*)$": "elastic/$1"
-  # cr.fluentbit.io:      # Fluent Bit
-  #   endpoint:
+  # cr.fluentbit.io:      # Fluent Bit - cr.fluentbit.io Docker Hub'in onyuzudur,
+  #   endpoint:           # ayri proje gerekmez; mevcut dockerhub projesine yonlendirilir
   #     - "https://harbor.example.com"
   #   rewrite:
-  #     "^(.*)$": "fluentbit/$1"
+  #     "^(.*)$": "dockerhub/$1"
 
 configs:
   harbor.example.com:                  # DEĞİŞTİR: Harbor adresi (endpoint ile ayni)
