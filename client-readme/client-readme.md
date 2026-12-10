@@ -108,6 +108,8 @@ group_rke2_config:
   etcd-snapshot-schedule-cron: "0 */8 * * *"
   etcd-snapshot-retention: 21
   node-name: "{{ node_name }}"
+  node-taint:
+    - "CriticalAddonsOnly=true:NoExecute"
   # tls-san:
   #   - <API_FQDN_OR_VIP>   # DEĞİŞTİR (opsiyonel)
   audit-policy-file: /etc/rancher/rke2/audit-policy.yaml
@@ -119,6 +121,7 @@ group_rke2_config:
     - audit-log-maxsize=100
 ```
 
+- `node-taint`: Master'lara sadece RKE2 sistem bilesenleri gider; uygulamalar worker'larda calisir. Sadece node ilk katilirken uygulanir, sonradan eklemek icin `kubectl taint nodes <node> CriticalAddonsOnly=true:NoExecute`.
 - Audit policy: `files/audit-policy.yaml`
 - `tls-san`: LB/VIP FQDN uzerinden erisim varsa acilir (HA icin onemli).
 
