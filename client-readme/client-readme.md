@@ -202,7 +202,8 @@ spec:
 ### 4. Erisim Testleri (Kurulum Oncesi)
 
 Playbook'u calistirmadan once asagidaki testlerin **hepsi** basarili olmalidir.
-Komutlar `rke2-ansible` dizininden calistirilir:
+Komutlar `rke2-ansible` dizininden calistirilir. `-b` (sudo) kullanan komutlardaki `-K`, sudo sifresini bir kez sorar
+(kullanicida sifresiz sudo varsa `-K` kaldirilabilir):
 
 ```bash
 cd rke2-ansible
@@ -222,7 +223,7 @@ ls -l <rke2_install_local_tarball_path>                   # tarball kontrol maki
 
 ```bash
 ansible all -i $INV -m ping                               # beklenen: "pong"
-ansible all -i $INV -b -m command -a "id -u"              # beklenen: 0 (sudo calisiyor)
+ansible all -i $INV -b -K -m command -a "id -u"              # beklenen: 0 (sudo calisiyor)
 ```
 
 **4.3 Isletim sistemi ve kaynaklar**
@@ -237,7 +238,7 @@ ansible all -i $INV -m command -a "timedatectl show -p NTPSynchronized --value" 
 **4.4 Proxy uzerinden paket deposu erisimi (dnf)**
 
 ```bash
-ansible all -i $INV -b -m command -a "dnf -q makecache"                  # hata vermemeli
+ansible all -i $INV -b -K -m command -a "dnf -q makecache"                  # hata vermemeli
 ansible all -i $INV -m command -a "iptables --version"                   # kuruluysa "(nf_tables)" gorulmeli
 ```
 
@@ -259,7 +260,7 @@ ansible all -i $INV -m shell -a "curl -sS -o /dev/null -w '%{http_code}\n' --nop
 **4.6 Node'lar arasi erisim ve firewall**
 
 ```bash
-ansible all -i $INV -b -m command -a "systemctl is-active firewalld"     # playbook firewalld'yi kapatir (rke2_ignore_firewalld: false)
+ansible all -i $INV -b -K -m command -a "systemctl is-active firewalld"     # playbook firewalld'yi kapatir (rke2_ignore_firewalld: false)
 ansible all -i $INV -m shell -a "for h in <MASTER_1_IP> <WORKER_1_IP>; do ping -c1 -W2 \$h >/dev/null && echo \$h ok || echo \$h FAIL; done"
 ```
 
@@ -271,7 +272,7 @@ ansible all -i $INV -m shell -a "for h in <MASTER_1_IP> <WORKER_1_IP>; do ping -
 Install RKE2 on all nodes:
 
 ```bash
-ansible-playbook site.yml -i inventory/client_tarball/hosts.yml -b
+ansible-playbook site.yml -i inventory/client_tarball/hosts.yml -b -K
 ```
 
 
@@ -320,16 +321,16 @@ kubectl get nodes
 6. Kurulum sonrasi dogrulama (kontrol makinesinden):
 
 ```bash
-ansible rke2_servers -i $INV -b -m shell -a "/var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml get nodes -o wide"
-ansible all -i $INV -b -m shell -a "systemctl is-active rke2-server rke2-agent 2>/dev/null | grep -w active"
-ansible all -i $INV -b -m shell -a "/var/lib/rancher/rke2/bin/crictl --runtime-endpoint unix:///run/k3s/containerd/containerd.sock pull docker.io/library/busybox:latest"
+ansible rke2_servers -i $INV -b -K -m shell -a "/var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml get nodes -o wide"
+ansible all -i $INV -b -K -m shell -a "systemctl is-active rke2-server rke2-agent 2>/dev/null | grep -w active"
+ansible all -i $INV -b -K -m shell -a "/var/lib/rancher/rke2/bin/crictl --runtime-endpoint unix:///run/k3s/containerd/containerd.sock pull docker.io/library/busybox:latest"
 # Harbor mirror calisiyor mu: imaj cekilmeli ve Harbor'da dockerhub/library/busybox gorunmeli
-ansible rke2_servers -i $INV -b -m shell -a "tail -n 3 /var/lib/rancher/rke2/server/logs/audit.log"
+ansible rke2_servers -i $INV -b -K -m shell -a "tail -n 3 /var/lib/rancher/rke2/server/logs/audit.log"
 # audit log JSON formatinda yaziliyor olmali
-ansible rke2_servers -i $INV -b -m shell -a "/var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml get pods -A | grep -i calico"
-ansible rke2_servers -i $INV -b -m shell -a "/var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml get installation default -o jsonpath='{.spec.calicoNetwork.linuxDataplane}'"
+ansible rke2_servers -i $INV -b -K -m shell -a "/var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml get pods -A | grep -i calico"
+ansible rke2_servers -i $INV -b -K -m shell -a "/var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml get installation default -o jsonpath='{.spec.calicoNetwork.linuxDataplane}'"
 # beklenen: Nftables
-ansible all -i $INV -b -m shell -a "nft list tables | grep -E 'kube-proxy|calico'"
+ansible all -i $INV -b -K -m shell -a "nft list tables | grep -E 'kube-proxy|calico'"
 # beklenen: "table ip kube-proxy" ve calico tablolari
 ```
 
