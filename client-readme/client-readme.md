@@ -260,8 +260,9 @@ ansible all -i $INV -m shell -a "curl -sS -o /dev/null -w '%{http_code}\n' --nop
 **4.6 Node'lar arasi erisim ve firewall**
 
 ```bash
-ansible all -i $INV -b -K -m command -a "systemctl is-active firewalld"     # playbook firewalld'yi kapatir (rke2_ignore_firewalld: false)
-ansible all -i $INV -m shell -a "for h in <MASTER_1_IP> <WORKER_1_IP>; do ping -c1 -W2 \$h >/dev/null && echo \$h ok || echo \$h FAIL; done"
+ansible all -i $INV -m shell -a "systemctl is-active firewalld || true"   # inactive/active; playbook firewalld'yi kapatir (rke2_ignore_firewalld: false)
+ansible all -i $INV -m shell -a "for h in {{ groups['all'] | join(' ') }}; do ping -c1 -W2 \$h >/dev/null && echo \$h ok || echo \$h FAIL; done"
+# IP listesi inventory'den otomatik gelir; her node tum IP'ler icin "ok" yazmali
 ```
 
 > Gerekli portlar: 6443, 9345 (agent → server), 2379-2380 (server ↔ server), 10250 (tum node'lar),
