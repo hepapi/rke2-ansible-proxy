@@ -4,9 +4,8 @@
 Sunucularin internete proxy uzerinden ciktigi, imajlarin Harbor (Docker Hub proxy cache) uzerinden cekildigi ortamlar icindir.
 
 ## Upstream'e gore farklar
-- `roles/rke2/tasks/install-iptables.yml`: `iptables-nft` dnf ile (proxy uzerinden) kurulur, backend nft'ye sabitlenir.
 - `roles/rke2/tasks/pre_customer.yml`: ulimit, sysctl, swap kapatma, br_netfilter, opsiyonel `/etc/hosts` kaydi.
-- `inventory/client_tarball`: Calico CNI, Harbor `dockerhub` proxy mirror'i, audit policy + audit log ayarlari.
+- `inventory/client_tarball`: Calico CNI (iptables backend `HelmChartConfig` ile NFT'ye sabit), Harbor `dockerhub` proxy mirror'i, audit policy + audit log ayarlari.
 
 ## Kurulum oncesi
 `rke2-ansible/inventory/client_tarball/` altinda `# DEĞİŞTİR` ile isaretli tum degerleri doldurun:

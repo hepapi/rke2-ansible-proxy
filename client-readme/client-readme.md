@@ -30,7 +30,7 @@ Tum degerler dosyalarda `# DEĞİŞTİR` ile isaretlidir. Kontrol icin: `grep -r
 | 2 | `inventory/client_tarball/hosts.yml` | `<MASTER_x_IP>`, `<WORKER_x_IP>`, `node_name` | Sunucu IP'leri ve node isimleri |
 | 3 | `inventory/client_tarball/group_vars/all.yml` | `rke2_install_local_tarball_path` | tarball.sh'in indirdigi `rke2.linux-amd64.tar.gz` yolu |
 | 4 | `inventory/client_tarball/group_vars/all.yml` | `rke2_install_version` | 1. maddedeki surum (orn. `v1.31.7+rke2r1`) |
-| 5 | `inventory/client_tarball/group_vars/all.yml` | `package_proxy`, `package_no_proxy` | dnf icin proxy (sunucuda zaten tanimliysa bos) |
+| 5 | `inventory/client_tarball/pre_deploy_manifests/rke2-calico-config.yaml` | `iptablesBackend` | Calico iptables backend'i (varsayilan `NFT`) |
 | 6 | `inventory/client_tarball/group_vars/all.yml` | `registry_hosts_entry` | Opsiyonel: Harbor DNS'te cozulmuyorsa `"IP FQDN"` |
 | 7 | `inventory/client_tarball/group_vars/all.yml` | `ansible_user`, `ansible_ssh_private_key_file` | SSH kullanicisi ve anahtari |
 | 8 | `inventory/client_tarball/files/registries.yaml` | `endpoint`, `configs` altindaki host | Harbor adresi |
@@ -78,7 +78,7 @@ Before running the Ansible playbook, update the following configuration files.
 
 
 > Tum dosyalar `inventory/client_tarball/` altindadir. `# DEĞİŞTİR` ile isaretli degerler ortama gore doldurulmalidir.
-> Linux paketleri (iptables-nft vb.) artik offline RPM olarak dagitilmaz; sunucular proxy uzerinden dnf ile kurar.
+> Linux paketleri artik offline RPM olarak dagitilmaz. Sunucularda dnf proxy'si OS seviyesinde (`/etc/dnf/dnf.conf`) tanimli olmalidir.
 
 #### a) Edit `hosts.yml`
 
@@ -167,8 +167,6 @@ rke2_install_local_tarball_path: "/path/to/rke2_install/<RKE2_VERSION>/rke2.linu
 rke2_install_version: "<RKE2_VERSION>"  # DEĞİŞTİR: ornek "v1.31.7+rke2r1"
 rke2_registry_config_file_path: "{{ inventory_dir }}/files/registries.yaml"
 
-package_proxy: ""                        # DEĞİŞTİR: ornek "http://<PROXY_HOST>:<PROXY_PORT>" (dnf proxy zaten tanimliysa bos)
-package_no_proxy: "localhost,127.0.0.1"  # DEĞİŞTİR
 registry_hosts_entry: ""                 # DEĞİŞTİR (opsiyonel): Harbor DNS'te cozulmuyorsa "IP FQDN"
 
 ansible_user: "<SSH_USER>"                              # DEĞİŞTİR
@@ -179,7 +177,21 @@ cluster_rke2_config:
   selinux: false
 ```
 
-- iptables backend'i `nft` olarak sabitlenir (`iptables-nft` kurulur, `iptables-legacy` kaldirilir, alternatives nft'ye ayarlanir).
+- Calico'nun iptables backend'i `pre_deploy_manifests/rke2-calico-config.yaml` ile `NFT`'ye sabitlenir:
+
+```yaml
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: rke2-calico
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    felixConfiguration:
+      iptablesBackend: NFT   # Auto | NFT | Legacy
+```
+
+  Bu klasordeki manifestler ilk server ayaga kalkarken `server/manifests` altina kopyalanir (`rke2_manifest_config_directory`).
 
 ---
 
@@ -222,12 +234,10 @@ ansible all -i $INV -m command -a "timedatectl show -p NTPSynchronized --value" 
 
 ```bash
 ansible all -i $INV -b -m command -a "dnf -q makecache"                  # hata vermemeli
-ansible all -i $INV -b -m command -a "dnf -q list --available iptables-nft"
 ansible all -i $INV -m command -a "iptables --version"                   # kuruluysa "(nf_tables)" gorulmeli
 ```
 
-> `package_proxy` tanimladiysaniz ve sunucuda dnf proxy'si yoksa, test icin:
-> `ansible all -i $INV -b -m shell -a "https_proxy=<PROXY> dnf -q makecache"`
+> dnf proxy'si yoksa sunucuda `/etc/dnf/dnf.conf` dosyasina `proxy=http://<PROXY_HOST>:<PROXY_PORT>` eklenmelidir.
 
 **4.5 Harbor erisimi (containerd proxy KULLANMAZ, dogrudan erismeli)**
 
@@ -312,7 +322,9 @@ ansible all -i $INV -b -m shell -a "/var/lib/rancher/rke2/bin/crictl --runtime-e
 # Harbor mirror calisiyor mu: imaj cekilmeli ve Harbor'da dockerhub/library/busybox gorunmeli
 ansible rke2_servers -i $INV -b -m shell -a "tail -n 3 /var/lib/rancher/rke2/server/logs/audit.log"
 # audit log JSON formatinda yaziliyor olmali
-ansible rke2_servers -i $INV -b -m shell -a "/var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml get pods -n kube-system | grep -i calico"
+ansible rke2_servers -i $INV -b -m shell -a "/var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml get pods -A | grep -i calico"
+ansible rke2_servers -i $INV -b -m shell -a "/var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml get felixconfiguration default -o jsonpath='{.spec.iptablesBackend}'"
+# beklenen: NFT
 ```
 
 ### 7. Accessing the Cluster from a Bastion Host 

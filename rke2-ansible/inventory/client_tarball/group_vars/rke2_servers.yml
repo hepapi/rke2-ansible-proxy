@@ -1,4 +1,6 @@
 ---
+# Ilk server ayaga kalkarken uygulanacak manifestler (rke2-calico ayari vb.)
+rke2_manifest_config_directory: "{{ inventory_dir }}/pre_deploy_manifests/"
 rke2_audit_policy_config_file_path: "{{ inventory_dir }}/files/audit-policy.yaml"
 group_rke2_config:
   cni: calico

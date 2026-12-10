@@ -1,0 +1,11 @@
+# rke2-calico chart'ina ek ayar. Chart'in diger felixConfiguration varsayilanlari korunur.
+# Calico (felix) iptables backend'i otomatik algilama yerine nft'ye sabitlenir.
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: rke2-calico
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    felixConfiguration:
+      iptablesBackend: NFT   # Auto | NFT | Legacy

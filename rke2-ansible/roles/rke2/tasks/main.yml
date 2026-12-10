@@ -10,12 +10,6 @@
   ansible.builtin.include_tasks: pre_reqs.yml
   tags: ["setup-os"]
 
-- name: Install iptables
-  ansible.builtin.include_tasks: install-iptables.yml
-  when:
-    - ansible_facts['os_family'] == 'RedHat' or ansible_facts['os_family'] == 'Rocky'
-  tags: ["setup-os"]
-
 - name: Pre-Customer
   ansible.builtin.include_tasks: pre_customer.yml
   tags: ["setup-os"]

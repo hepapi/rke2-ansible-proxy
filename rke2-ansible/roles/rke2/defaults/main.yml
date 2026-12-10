@@ -121,15 +121,5 @@ rke2_package_state: "installed"
 
 # Local additions (not in upstream):
 
-## iptables paketleri (nft backend). Proxy uzerinden dnf ile kurulur.
-iptables_nft_packages:
-  - iptables-nft
-  - libnftnl
-
-## dnf icin proxy. Bos ise sunucunun kendi dnf/ortam proxy ayari kullanilir.
-package_proxy: ""
-package_no_proxy: "localhost,127.0.0.1"
-package_proxy_env: "{{ {'http_proxy': package_proxy, 'https_proxy': package_proxy, 'no_proxy': package_no_proxy} if package_proxy | length > 0 else {} }}"
-
 ## Registry DNS'te cozulmuyorsa /etc/hosts'a eklenecek satir ("IP FQDN"). Bos ise eklenmez.
 registry_hosts_entry: ""
